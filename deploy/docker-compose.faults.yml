@@ -1,0 +1,22 @@
+# Overlay for the system tests: trading-service reaches the liquidity provider through Toxiproxy, so tests can slow
+# or cut that connection; hedge validity and recovery timings are shortened so failure tests finish quickly.
+services:
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes:
+      - ./toxiproxy.json:/config/toxiproxy.json:ro
+    ports:
+      - "8474:8474"
+    depends_on:
+      - liquidity-provider
+
+  trading-service:
+    environment:
+      TRADING_LIQUIDITYPROVIDER_BASEURL: http://toxiproxy:8666
+      TRADING_HEDGE_VALIDITY: 10s
+      # Still longer than the LP connect + read timeouts (2.5 s), so recovery does not overlap a live hedge call.
+      TRADING_RECOVERY_STUCKAFTER: 3s
+    depends_on:
+      toxiproxy:
+        condition: service_started

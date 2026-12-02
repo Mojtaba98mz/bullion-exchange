@@ -31,7 +31,18 @@
         <java.version>21</java.version>
         <resilience4j.version>2.4.0</resilience4j.version>
         <wiremock.version>3.13.2</wiremock.version>
+        <toxiproxy-java.version>2.1.11</toxiproxy-java.version>
     </properties>
+
+    <profiles>
+        <!-- Whole-stack tests with injected faults: mvn -Psystem-tests -pl system-tests verify (after mvn package) -->
+        <profile>
+            <id>system-tests</id>
+            <modules>
+                <module>system-tests</module>
+            </modules>
+        </profile>
+    </profiles>
 
     <dependencyManagement>
         <dependencies>

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "lp",
+    "listen": "0.0.0.0:8666",
+    "upstream": "liquidity-provider:9003",
+    "enabled": true
+  }
+]
