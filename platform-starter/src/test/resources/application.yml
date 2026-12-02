@@ -5,9 +5,11 @@ spring:
     producer:
       acks: all
 management:
+  # Not management.tracing.export.enabled=false: in Boot 4 that also turns trace propagation into a no-op.
+  # Without an OTLP endpoint no exporter is created, so nothing leaves the test JVM anyway.
   tracing:
-    export:
-      enabled: false
+    sampling:
+      probability: 1.0
   otlp:
     metrics:
       export:

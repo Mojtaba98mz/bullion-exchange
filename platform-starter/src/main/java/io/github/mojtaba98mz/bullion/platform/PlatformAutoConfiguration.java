@@ -5,13 +5,20 @@ import io.github.mojtaba98mz.bullion.platform.messaging.IncomingMessage;
 import io.github.mojtaba98mz.bullion.platform.outbox.OutboxProperties;
 import io.github.mojtaba98mz.bullion.platform.outbox.OutboxRelay;
 import io.github.mojtaba98mz.bullion.platform.outbox.OutboxWriter;
+import io.github.mojtaba98mz.bullion.platform.tracing.TraceIdResponseFilter;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.task.TaskDecorator;
+import org.springframework.core.task.support.ContextPropagatingTaskDecorator;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.CommonErrorHandler;
@@ -30,14 +37,33 @@ public class PlatformAutoConfiguration {
     private static final Logger log = LoggerFactory.getLogger(PlatformAutoConfiguration.class);
 
     @Bean
-    OutboxWriter outboxWriter(JdbcClient jdbc, JsonMapper json) {
-        return new OutboxWriter(jdbc, json);
+    OutboxWriter outboxWriter(JdbcClient jdbc, JsonMapper json, ObjectProvider<Tracer> tracer,
+                              ObjectProvider<Propagator> propagator) {
+        return new OutboxWriter(jdbc, json, tracer.getIfAvailable(), propagator.getIfAvailable());
     }
 
     @Bean
     OutboxRelay outboxRelay(JdbcClient jdbc, TransactionTemplate transactions, KafkaTemplate<String, String> kafka,
-                            OutboxProperties properties) {
-        return new OutboxRelay(jdbc, transactions, kafka, properties);
+                            OutboxProperties properties, JsonMapper json, ObjectProvider<Tracer> tracer,
+                            ObjectProvider<Propagator> propagator) {
+        return new OutboxRelay(jdbc, transactions, kafka, properties, json, tracer.getIfAvailable(),
+                propagator.getIfAvailable());
+    }
+
+    @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    TraceIdResponseFilter traceIdResponseFilter(ObjectProvider<Tracer> tracer) {
+        return new TraceIdResponseFilter(tracer);
+    }
+
+    /**
+     * Copies the trace context (and MDC) onto threads of Boot's task executor, so {@code @Async} work stays in the
+     * trace of the request that started it.
+     */
+    @Bean
+    @ConditionalOnMissingBean(TaskDecorator.class)
+    ContextPropagatingTaskDecorator contextPropagatingTaskDecorator() {
+        return new ContextPropagatingTaskDecorator();
     }
 
     @Bean
