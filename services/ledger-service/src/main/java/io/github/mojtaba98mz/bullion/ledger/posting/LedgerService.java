@@ -11,8 +11,11 @@ import java.util.UUID;
 import io.github.mojtaba98mz.bullion.ledger.account.AccountRepository;
 import io.github.mojtaba98mz.bullion.ledger.hold.Hold;
 import io.github.mojtaba98mz.bullion.ledger.hold.HoldRepository;
+import io.github.mojtaba98mz.bullion.ledger.hold.HoldStatus;
 import io.github.mojtaba98mz.bullion.ledger.messages.BookTrade;
+import io.github.mojtaba98mz.bullion.ledger.messages.FundsReleased;
 import io.github.mojtaba98mz.bullion.ledger.messages.FundsReserved;
+import io.github.mojtaba98mz.bullion.ledger.messages.ReleaseFunds;
 import io.github.mojtaba98mz.bullion.ledger.messages.ReservationRejected;
 import io.github.mojtaba98mz.bullion.ledger.messages.ReserveFunds;
 import io.github.mojtaba98mz.bullion.ledger.messages.ReserveFundsReply;
@@ -67,18 +70,46 @@ public class LedgerService {
         return new DepositResult(tx.id(), true);
     }
 
+    /**
+     * Sets funds aside for an order. The outcome is stored per order — a hold, or a rejection — and a repeat of the
+     * command answers from it, whatever the customer's balance is by then.
+     */
     @Transactional
     public ReserveFundsReply reserve(ReserveFunds command) {
         Optional<Hold> existing = holds.findByOrder(command.orderId());
         if (existing.isPresent()) {
-            return new FundsReserved(command.orderId(), existing.get().id());
+            return existing.get().status() == HoldStatus.REJECTED
+                    ? new ReservationRejected(command.orderId(), "INSUFFICIENT_FUNDS")
+                    : new FundsReserved(command.orderId(), existing.get().id());
         }
         accounts.ensureCustomerAccounts(command.customerId());
-        UUID account = accounts.id(command.customerId(), EUR);
+        UUID account = accounts.id(command.customerId(), command.asset());
         if (!accounts.reserve(account, command.amount())) {
+            holds.insert(command.orderId(), account, command.amount(), HoldStatus.REJECTED);
             return new ReservationRejected(command.orderId(), "INSUFFICIENT_FUNDS");
         }
-        return new FundsReserved(command.orderId(), holds.insert(command.orderId(), account, command.amount()));
+        return new FundsReserved(command.orderId(),
+                holds.insert(command.orderId(), account, command.amount(), HoldStatus.HELD));
+    }
+
+    /**
+     * Gives held funds back. Idempotent: an already released or rejected hold, or none at all, also answers
+     * {@link FundsReleased}.
+     *
+     * @throws IllegalStateException if the order's hold was captured — releasing a booked trade is a saga bug
+     */
+    @Transactional
+    public FundsReleased release(ReleaseFunds command) {
+        Optional<Hold> released = holds.release(command.orderId());
+        if (released.isPresent()) {
+            Hold hold = released.get();
+            if (!accounts.applyDelta(hold.accountId(), BigDecimal.ZERO, hold.amount())) {
+                throw new IllegalStateException("Could not restore the hold of order " + command.orderId());
+            }
+        } else if (holds.findByOrder(command.orderId()).map(Hold::status).orElse(null) == HoldStatus.CAPTURED) {
+            throw new IllegalStateException("Order " + command.orderId() + " is booked; its funds cannot be released");
+        }
+        return new FundsReleased(command.orderId());
     }
 
     /**

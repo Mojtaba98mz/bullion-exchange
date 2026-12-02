@@ -39,7 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 public abstract class IntegrationTestSupport {
 
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
-    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.4.0");
+    protected static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.4.0");
 
     static {
         Startables.deepStart(POSTGRES, KAFKA).join();

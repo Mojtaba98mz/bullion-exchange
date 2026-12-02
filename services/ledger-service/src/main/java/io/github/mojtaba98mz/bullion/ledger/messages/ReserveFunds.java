@@ -3,6 +3,11 @@ package io.github.mojtaba98mz.bullion.ledger.messages;
 import java.math.BigDecimal;
 import java.util.UUID;
 
-/** Command: set {@code amount} EUR of the customer's available balance aside for {@code orderId}. */
-public record ReserveFunds(UUID orderId, String customerId, BigDecimal amount) {
+import io.github.mojtaba98mz.bullion.ledger.account.Asset;
+
+/**
+ * Command: set {@code amount} of the customer's available {@code asset} aside for {@code orderId} — euros for a buy,
+ * grams of metal for a sell.
+ */
+public record ReserveFunds(UUID orderId, String customerId, Asset asset, BigDecimal amount) {
 }

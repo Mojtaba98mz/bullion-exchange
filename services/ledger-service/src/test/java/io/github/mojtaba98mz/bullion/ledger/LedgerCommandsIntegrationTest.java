@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import io.github.mojtaba98mz.bullion.ledger.account.Asset;
 import io.github.mojtaba98mz.bullion.ledger.messages.FundsReserved;
 import io.github.mojtaba98mz.bullion.ledger.messages.ReserveFunds;
 import io.github.mojtaba98mz.bullion.ledger.messages.ReserveFundsReply;
@@ -31,7 +32,7 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
         ledger.deposit("alice", new BigDecimal("1000.00"), "dep-1");
         UUID order = UUID.randomUUID();
 
-        sendCommand("alice", "ReserveFunds", Map.of("orderId", order, "customerId", "alice", "amount", "964.50"));
+        sendCommand("alice", "ReserveFunds", Map.of("orderId", order, "customerId", "alice", "asset", "EUR", "amount", "964.50"));
 
         Reply reserved = reply(order);
         assertThat(reserved.type()).isEqualTo("FundsReserved");
@@ -58,12 +59,12 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
         ledger.deposit("bob", new BigDecimal("100.00"), "dep-2");
         UUID order = UUID.randomUUID();
 
-        sendCommand("bob", "ReserveFunds", Map.of("orderId", order, "customerId", "bob", "amount", "100.01"));
+        sendCommand("bob", "ReserveFunds", Map.of("orderId", order, "customerId", "bob", "asset", "EUR", "amount", "100.01"));
 
         Reply reply = reply(order);
         assertThat(reply.type()).isEqualTo("ReservationRejected");
         assertThat(reply.payload().path("reason").asString()).isEqualTo("INSUFFICIENT_FUNDS");
-        assertThat(jdbc.sql("SELECT count(*) FROM holds").query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM holds WHERE status = 'HELD'").query(Integer.class).single()).isZero();
     }
 
     @Test
@@ -72,7 +73,7 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
         UUID order = UUID.randomUUID();
         UUID messageId = UUID.randomUUID();
         String payload = json.writeValueAsString(
-                Map.of("orderId", order, "customerId", "carol", "amount", "100.00"));
+                Map.of("orderId", order, "customerId", "carol", "asset", "EUR", "amount", "100.00"));
 
         for (int i = 0; i < 3; i++) {
             sendCommand(messageId, "carol", "ReserveFunds", payload);
@@ -88,7 +89,7 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
         ledger.deposit("dave", new BigDecimal("1000.00"), "dep-4");
 
         List<ReserveFundsReply> results = Concurrently.run(20, () -> transactions.execute(status ->
-                ledger.reserve(new ReserveFunds(UUID.randomUUID(), "dave", new BigDecimal("100.00")))));
+                ledger.reserve(new ReserveFunds(UUID.randomUUID(), "dave", Asset.EUR, new BigDecimal("100.00")))));
 
         assertThat(results).filteredOn(r -> r instanceof FundsReserved).hasSize(10);
         assertThat(balances("dave").get("EUR")[1]).isEqualByComparingTo("0.00");
@@ -101,7 +102,7 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
 
         sendCommand("erin", "Nonsense", Map.of("orderId", UUID.randomUUID()));
         sendCommand(UUID.randomUUID(), "erin", "ReserveFunds", "{not json");
-        sendCommand("erin", "ReserveFunds", Map.of("orderId", order, "customerId", "erin", "amount", "10.00"));
+        sendCommand("erin", "ReserveFunds", Map.of("orderId", order, "customerId", "erin", "asset", "EUR", "amount", "10.00"));
 
         assertThat(replies(order, 1, Duration.ofSeconds(20))).extracting(Reply::type)
                 .containsExactly("FundsReserved");
@@ -111,7 +112,7 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
     void reserveFundsForTheSameOrderUnderANewMessageIdAnswersWithTheOriginalHold() {
         ledger.deposit("gina", new BigDecimal("500.00"), "dep-6");
         UUID order = UUID.randomUUID();
-        Map<String, Object> reserve = Map.of("orderId", order, "customerId", "gina", "amount", "100.00");
+        Map<String, Object> reserve = Map.of("orderId", order, "customerId", "gina", "asset", "EUR", "amount", "100.00");
 
         sendCommand("gina", "ReserveFunds", reserve);
         reply(order);
@@ -129,7 +130,7 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
     void bookTradeForTheSameOrderUnderANewMessageIdAnswersWithTheOriginalTransaction() {
         ledger.deposit("hank", new BigDecimal("1000.00"), "dep-7");
         UUID order = UUID.randomUUID();
-        sendCommand("hank", "ReserveFunds", Map.of("orderId", order, "customerId", "hank", "amount", "964.50"));
+        sendCommand("hank", "ReserveFunds", Map.of("orderId", order, "customerId", "hank", "asset", "EUR", "amount", "964.50"));
         reply(order);
         Map<String, Object> book = Map.of("orderId", order, "customerId", "hank", "metal", "XAU",
                 "grams", "10.0000", "amountEur", "964.50");

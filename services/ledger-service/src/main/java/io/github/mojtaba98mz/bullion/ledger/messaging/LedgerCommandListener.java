@@ -1,6 +1,7 @@
 package io.github.mojtaba98mz.bullion.ledger.messaging;
 
 import io.github.mojtaba98mz.bullion.ledger.messages.BookTrade;
+import io.github.mojtaba98mz.bullion.ledger.messages.ReleaseFunds;
 import io.github.mojtaba98mz.bullion.ledger.messages.ReserveFunds;
 import io.github.mojtaba98mz.bullion.ledger.posting.LedgerService;
 import io.github.mojtaba98mz.bullion.platform.inbox.InboxGuard;
@@ -58,6 +59,10 @@ class LedgerCommandListener {
             case "BookTrade" -> {
                 BookTrade command = json.readValue(message.payload(), BookTrade.class);
                 reply(command.customerId(), ledger.bookTrade(command));
+            }
+            case "ReleaseFunds" -> {
+                ReleaseFunds command = json.readValue(message.payload(), ReleaseFunds.class);
+                reply(command.customerId(), ledger.release(command));
             }
             default -> log.warn("Ignoring command {} of unknown type {}", message.id(), message.type());
         }
