@@ -22,6 +22,7 @@
         <module>platform-starter</module>
         <module>simulators/market-data-simulator</module>
         <module>simulators/liquidity-provider-simulator</module>
+        <module>services/price-service</module>
     </modules>
 
     <properties>
