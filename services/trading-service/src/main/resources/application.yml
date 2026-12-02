@@ -1,0 +1,53 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: trading-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5432/trading
+    username: trading
+    password: trading
+  flyway:
+    locations: classpath:db/migration,classpath:db/platform
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      acks: all
+    consumer:
+      auto-offset-reset: earliest
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
+  mvc:
+    problemdetails:
+      enabled: true
+
+trading:
+  spread: 0.005
+  quote-validity: 10s
+  max-price-age: 5s
+  max-grams: 10000
+  topics:
+    prices: prices.ticks
+    ledger-commands: ledger.commands
+    ledger-replies: ledger.replies
+    events: trading.events
+  liquidity-provider:
+    base-url: http://localhost:9003
+    connect-timeout: 500ms
+    read-timeout: 2s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  # OTLP endpoint comes from the environment (MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT).
+  tracing:
+    sampling:
+      probability: 1.0

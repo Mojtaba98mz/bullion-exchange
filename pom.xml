@@ -24,6 +24,7 @@
         <module>simulators/liquidity-provider-simulator</module>
         <module>services/price-service</module>
         <module>services/ledger-service</module>
+        <module>services/trading-service</module>
     </modules>
 
     <properties>
