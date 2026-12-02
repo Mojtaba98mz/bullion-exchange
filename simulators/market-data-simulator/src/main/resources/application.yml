@@ -1,0 +1,14 @@
+server:
+  port: 9001
+spring:
+  application:
+    name: market-data-simulator
+  threads:
+    virtual:
+      enabled: true
+sim:
+  name: primary
+  # EUR per troy ounce
+  base-prices:
+    XAU: 3000.00
+    XAG: 35.00

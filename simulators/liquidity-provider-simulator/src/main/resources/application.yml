@@ -1,0 +1,14 @@
+server:
+  port: 9003
+spring:
+  application:
+    name: liquidity-provider-simulator
+  threads:
+    virtual:
+      enabled: true
+sim:
+  lp:
+    # EUR per gram (the market-data base prices divided by 31.1034768 g/oz)
+    base-price-per-gram:
+      XAU: 96.45
+      XAG: 1.13
