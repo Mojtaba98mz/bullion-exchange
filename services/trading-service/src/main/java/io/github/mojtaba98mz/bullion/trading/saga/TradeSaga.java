@@ -1,6 +1,5 @@
 package io.github.mojtaba98mz.bullion.trading.saga;
 
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
@@ -11,12 +10,11 @@ import io.github.mojtaba98mz.bullion.trading.TradingProperties;
 import io.github.mojtaba98mz.bullion.trading.hedge.HedgeOutcome;
 import io.github.mojtaba98mz.bullion.trading.hedge.HedgeRequest;
 import io.github.mojtaba98mz.bullion.trading.hedge.LiquidityProviderClient;
-import io.github.mojtaba98mz.bullion.trading.messages.BookTrade;
+import io.github.mojtaba98mz.bullion.trading.messages.Commands;
 import io.github.mojtaba98mz.bullion.trading.messages.FundsReleased;
 import io.github.mojtaba98mz.bullion.trading.messages.FundsReserved;
 import io.github.mojtaba98mz.bullion.trading.messages.OrderFilled;
 import io.github.mojtaba98mz.bullion.trading.messages.OrderRejected;
-import io.github.mojtaba98mz.bullion.trading.messages.ReleaseFunds;
 import io.github.mojtaba98mz.bullion.trading.messages.ReservationRejected;
 import io.github.mojtaba98mz.bullion.trading.messages.TradeBooked;
 import io.github.mojtaba98mz.bullion.trading.order.Order;
@@ -92,7 +90,7 @@ public class TradeSaga {
             case HedgeOutcome.Filled fill -> transactions.executeWithoutResult(status -> {
                 if (orders.markHedged(order.id(), from, fill)) {
                     outbox.append(properties.topics().ledgerCommands(), order.customerId(), "BookTrade",
-                            bookTrade(order, fill.pricePerGram()));
+                            Commands.bookTrade(order, fill.pricePerGram()));
                 }
             });
             case HedgeOutcome.Rejected rejected -> release(order, from, rejected.reason());
@@ -135,20 +133,43 @@ public class TradeSaga {
         });
     }
 
-    static HedgeRequest hedgeRequest(Order order) {
-        return new HedgeRequest(order.id(), order.metal(), order.side(), order.grams(), order.hedgeValidUntil());
+    /**
+     * Settles a hedge whose outcome is unknown by asking the LP (design m2 §5). Every path ends in an answer the LP
+     * gave: found → book or release; not found while still valid → send the same request again (the LP deduplicates
+     * on clientRef); not found after the validity → nothing can fill any more, so release as expired; no answer →
+     * try again later.
+     */
+    public void resolveHedge(UUID orderId) {
+        Order order = orders.find(orderId).orElse(null);
+        if (order == null
+                || (order.status() != OrderStatus.HEDGING && order.status() != OrderStatus.HEDGE_UNKNOWN)) {
+            return;
+        }
+        HedgeOutcome outcome = liquidityProvider.lookup(hedgeRequest(order));
+        if (!(outcome instanceof HedgeOutcome.NotFound)) {
+            applyHedgeOutcome(order, order.status(), outcome);
+            return;
+        }
+        if (!clock.instant().isBefore(order.hedgeValidUntil())) {
+            release(order, order.status(), RejectReason.HEDGE_EXPIRED);
+            return;
+        }
+        if (order.status() == OrderStatus.HEDGE_UNKNOWN && !Boolean.TRUE.equals(transactions.execute(status ->
+                orders.transition(orderId, OrderStatus.HEDGE_UNKNOWN, OrderStatus.HEDGING)))) {
+            return;
+        }
+        applyHedgeOutcome(order, OrderStatus.HEDGING, liquidityProvider.hedge(hedgeRequest(order)));
     }
 
-    static BookTrade bookTrade(Order order, BigDecimal hedgePricePerGram) {
-        return new BookTrade(order.id(), order.customerId(), order.side(), order.metal(), order.grams(),
-                order.total(), hedgePricePerGram);
+    static HedgeRequest hedgeRequest(Order order) {
+        return new HedgeRequest(order.id(), order.metal(), order.side(), order.grams(), order.hedgeValidUntil());
     }
 
     void release(Order order, OrderStatus from, RejectReason reason) {
         transactions.executeWithoutResult(status -> {
             if (orders.reject(order.id(), from, OrderStatus.RELEASING, reason)) {
                 outbox.append(properties.topics().ledgerCommands(), order.customerId(), "ReleaseFunds",
-                        new ReleaseFunds(order.id(), order.customerId()));
+                        Commands.releaseFunds(order));
             }
         });
     }

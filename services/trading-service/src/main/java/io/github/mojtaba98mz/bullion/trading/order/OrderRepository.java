@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,6 +13,7 @@ import io.github.mojtaba98mz.bullion.trading.TradingProperties;
 import io.github.mojtaba98mz.bullion.trading.hedge.HedgeOutcome;
 import io.github.mojtaba98mz.bullion.trading.price.Metal;
 import io.github.mojtaba98mz.bullion.trading.quote.Side;
+import io.github.mojtaba98mz.bullion.trading.recovery.RecoveryBackoff;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -79,6 +81,46 @@ public class OrderRepository {
                 .optional();
     }
 
+    /**
+     * Claims up to {@code limit} non-final orders whose {@code next_attempt_at} has passed, and pushes each one's next
+     * attempt out by {@link RecoveryBackoff}. Must run in a transaction: {@code FOR UPDATE SKIP LOCKED} means
+     * instances claiming at the same time get disjoint batches.
+     */
+    public List<Order> claimDue(int limit, Instant now) {
+        List<Order> due = jdbc.sql("""
+                        SELECT * FROM orders
+                         WHERE status NOT IN ('FILLED', 'REJECTED') AND next_attempt_at <= :now
+                         ORDER BY next_attempt_at
+                         LIMIT :limit
+                           FOR UPDATE SKIP LOCKED
+                        """)
+                .param("now", Timestamp.from(now))
+                .param("limit", limit)
+                .query(OrderRepository::map)
+                .list();
+        for (Order order : due) {
+            int attempts = jdbc.sql("UPDATE orders SET attempts = attempts + 1 WHERE id = :id RETURNING attempts")
+                    .param("id", order.id())
+                    .query(Integer.class)
+                    .single();
+            jdbc.sql("UPDATE orders SET next_attempt_at = :next WHERE id = :id")
+                    .param("next", Timestamp.from(now.plus(
+                            RecoveryBackoff.delay(attempts, properties.recovery().maxBackoff()))))
+                    .param("id", order.id())
+                    .update();
+        }
+        return due;
+    }
+
+    /** Orders in {@code status} created before {@code createdBefore}. */
+    public int countCreatedBefore(OrderStatus status, Instant createdBefore) {
+        return jdbc.sql("SELECT count(*) FROM orders WHERE status = :status AND created_at < :before")
+                .param("status", status.name())
+                .param("before", Timestamp.from(createdBefore))
+                .query(Integer.class)
+                .single();
+    }
+
     public boolean transition(UUID id, OrderStatus from, OrderStatus to) {
         return move(id, from, to, "", null, null);
     }
@@ -140,6 +182,7 @@ public class OrderRepository {
                 OrderStatus.valueOf(rs.getString("status")),
                 validUntil == null ? null : validUntil.toInstant(),
                 reason == null ? null : RejectReason.valueOf(reason),
-                rs.getBigDecimal("hedge_price_per_gram"));
+                rs.getBigDecimal("hedge_price_per_gram"),
+                rs.getTimestamp("created_at").toInstant());
     }
 }

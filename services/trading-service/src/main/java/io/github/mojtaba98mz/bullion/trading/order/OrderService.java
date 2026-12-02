@@ -6,7 +6,7 @@ import java.util.UUID;
 
 import io.github.mojtaba98mz.bullion.platform.outbox.OutboxWriter;
 import io.github.mojtaba98mz.bullion.trading.TradingProperties;
-import io.github.mojtaba98mz.bullion.trading.messages.ReserveFunds;
+import io.github.mojtaba98mz.bullion.trading.messages.Commands;
 import io.github.mojtaba98mz.bullion.trading.quote.Quote;
 import io.github.mojtaba98mz.bullion.trading.quote.QuoteRepository;
 import org.springframework.dao.DuplicateKeyException;
@@ -52,7 +52,7 @@ public class OrderService {
 
         Order order = new Order(UUID.randomUUID(), customerId, quoteId, idempotencyKey, quote.metal(), quote.side(),
                 quote.grams(), quote.total(), OrderStatus.ACCEPTED,
-                clock.instant().plus(properties.hedge().validity()), null, null);
+                clock.instant().plus(properties.hedge().validity()), null, null, clock.instant());
         boolean inserted;
         try {
             inserted = orders.insertIfKeyIsNew(order);
@@ -65,7 +65,7 @@ public class OrderService {
                     idempotencyKey);
         }
         outbox.append(properties.topics().ledgerCommands(), customerId, "ReserveFunds",
-                new ReserveFunds(order.id(), customerId, "EUR", order.total()));
+                Commands.reserveFunds(order));
         return new PlacedOrder(order, true);
     }
 
