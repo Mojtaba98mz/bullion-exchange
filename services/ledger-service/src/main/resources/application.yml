@@ -1,0 +1,43 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: ledger-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5432/ledger
+    username: ledger
+    password: ledger
+  flyway:
+    locations: classpath:db/migration,classpath:db/platform
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      acks: all
+    consumer:
+      auto-offset-reset: earliest
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
+  mvc:
+    problemdetails:
+      enabled: true
+
+ledger:
+  topics:
+    commands: ledger.commands
+    replies: ledger.replies
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  # OTLP endpoint comes from the environment (MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT).
+  tracing:
+    sampling:
+      probability: 1.0

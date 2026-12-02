@@ -1,8 +1,0 @@
-pricefeed:
-  ticks:
-    enabled: false
-management:
-  otlp:
-    metrics:
-      export:
-        enabled: false

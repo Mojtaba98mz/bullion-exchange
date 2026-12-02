@@ -23,6 +23,7 @@
         <module>simulators/market-data-simulator</module>
         <module>simulators/liquidity-provider-simulator</module>
         <module>services/price-service</module>
+        <module>services/ledger-service</module>
     </modules>
 
     <properties>

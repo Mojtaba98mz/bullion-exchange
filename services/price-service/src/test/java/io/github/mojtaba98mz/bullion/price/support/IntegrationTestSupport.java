@@ -28,6 +28,8 @@ import org.testcontainers.utility.DockerImageName;
  */
 @AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "pricefeed.ticks.enabled=false",
+        "management.otlp.metrics.export.enabled=false",
         "pricefeed.resilience.sliding-window-size=4",
         "pricefeed.resilience.minimum-number-of-calls=4",
         "pricefeed.resilience.failure-rate-threshold=50",
