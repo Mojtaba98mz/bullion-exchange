@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
@@ -53,7 +54,8 @@ class HedgeOrderControllerTest {
     private Fill hedge(UUID clientRef, String grams) {
         return RestClient.create("http://localhost:" + port).post().uri("/v1/orders")
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("clientRef", clientRef, "metal", "XAU", "side", "BUY", "grams", new BigDecimal(grams)))
+                .body(Map.of("clientRef", clientRef, "metal", "XAU", "side", "BUY", "grams", new BigDecimal(grams),
+                        "validUntil", Instant.now().plusSeconds(30)))
                 .retrieve()
                 .body(Fill.class);
     }
