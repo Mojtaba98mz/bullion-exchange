@@ -7,14 +7,20 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import io.github.mojtaba98mz.bullion.trading.price.Metal;
 import io.github.mojtaba98mz.bullion.trading.price.PriceCache;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +29,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -31,6 +39,7 @@ import org.springframework.web.client.RestClient;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.lifecycle.Startables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -125,5 +134,70 @@ public abstract class IntegrationTestSupport {
 
     protected Clock clock() {
         return clock;
+    }
+
+    /** A record as another service sees it on the wire. */
+    public record Message(String key, UUID id, String type, JsonNode payload) {
+    }
+
+    /** Records on {@code topic} whose payload is about {@code orderId}, until {@code count} arrived or timeout. */
+    protected List<Message> messages(String topic, UUID orderId, int count, Duration timeout) {
+        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(Map.of(
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
+                ConsumerConfig.GROUP_ID_CONFIG, "test-" + UUID.randomUUID(),
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
+                ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
+                ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class))) {
+            consumer.subscribe(List.of(topic));
+            List<Message> messages = new ArrayList<>();
+            long deadline = System.nanoTime() + timeout.toNanos();
+            while (messages.size() < count && System.nanoTime() < deadline) {
+                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(200))) {
+                    JsonNode payload = json.readTree(record.value());
+                    if (orderId.toString().equals(payload.path("orderId").asString())) {
+                        messages.add(new Message(record.key(),
+                                UUID.fromString(header(record, "message-id")), header(record, "message-type"),
+                                payload));
+                    }
+                }
+            }
+            return messages;
+        }
+    }
+
+    /** Publishes a reply the way ledger-service's outbox relay does. */
+    protected void ledgerReplies(UUID messageId, String customerId, String type, Map<String, Object> payload) {
+        ProducerRecord<String, String> record =
+                new ProducerRecord<>("ledger.replies", customerId, json.writeValueAsString(payload));
+        record.headers().add("message-id", messageId.toString().getBytes(StandardCharsets.UTF_8));
+        record.headers().add("message-type", type.getBytes(StandardCharsets.UTF_8));
+        kafka.send(record).join();
+    }
+
+    protected UUID quote(String customerId, Metal metal, String grams) {
+        JsonNode body = api().post().uri("/api/v1/customers/{c}/quotes", customerId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("metal", metal.name(), "side", "BUY", "grams", new BigDecimal(grams)))
+                .retrieve()
+                .body(JsonNode.class);
+        return UUID.fromString(body.path("quoteId").asString());
+    }
+
+    protected ResponseEntity<JsonNode> placeOrder(String customerId, UUID quoteId, String idempotencyKey) {
+        return api().post().uri("/api/v1/customers/{c}/orders", customerId)
+                .header("Idempotency-Key", idempotencyKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("quoteId", quoteId))
+                .retrieve()
+                .toEntity(JsonNode.class);
+    }
+
+    protected String orderStatus(String customerId, UUID orderId) {
+        return api().get().uri("/api/v1/customers/{c}/orders/{o}", customerId, orderId)
+                .retrieve().body(JsonNode.class).path("status").asString();
+    }
+
+    private static String header(ConsumerRecord<String, String> record, String name) {
+        return new String(record.headers().lastHeader(name).value(), StandardCharsets.UTF_8);
     }
 }
