@@ -10,7 +10,12 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AccountRepository {
 
+    /** Counterparty of deposits. */
     public static final String HOUSE = "HOUSE";
+    /** The liquidity provider: its balances are the house's hedged position. */
+    public static final String LP = "LP";
+    /** Where the difference between quote totals and hedge costs accumulates. */
+    public static final String HOUSE_PNL = "HOUSE-PNL";
 
     private final JdbcClient jdbc;
 

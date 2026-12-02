@@ -41,7 +41,7 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
                 new BigDecimal("35.50000000"));
 
         sendCommand("alice", "BookTrade", Map.of("orderId", order, "customerId", "alice", "metal", "XAU",
-                "grams", "10.0000", "amountEur", "964.50"));
+                "grams", "10.0000", "amountEur", "964.50", "side", "BUY", "hedgePricePerGram", "96.40"));
 
         List<Reply> replies = replies(order, 2, Duration.ofSeconds(15));
         assertThat(replies).extracting(Reply::type).containsExactly("FundsReserved", "TradeBooked");
@@ -133,7 +133,7 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
         sendCommand("hank", "ReserveFunds", Map.of("orderId", order, "customerId", "hank", "asset", "EUR", "amount", "964.50"));
         reply(order);
         Map<String, Object> book = Map.of("orderId", order, "customerId", "hank", "metal", "XAU",
-                "grams", "10.0000", "amountEur", "964.50");
+                "grams", "10.0000", "amountEur", "964.50", "side", "BUY", "hedgePricePerGram", "96.40");
 
         sendCommand("hank", "BookTrade", book);
         assertThat(replies(order, 2, Duration.ofSeconds(15))).hasSize(2);

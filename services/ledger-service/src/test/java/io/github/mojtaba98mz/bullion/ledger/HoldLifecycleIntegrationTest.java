@@ -4,17 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import io.github.mojtaba98mz.bullion.ledger.posting.LedgerService;
 import io.github.mojtaba98mz.bullion.ledger.support.IntegrationTestSupport;
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -124,7 +119,7 @@ class HoldLifecycleIntegrationTest extends IntegrationTestSupport {
                 "amount", "964.50"));
         reply(order);
         sendCommand(customer, "BookTrade", Map.of("orderId", order, "customerId", customer, "metal", "XAU",
-                "grams", "10.0000", "amountEur", "964.50"));
+                "grams", "10.0000", "amountEur", "964.50", "side", "BUY", "hedgePricePerGram", "96.40"));
         assertThat(replies(order, 2, Duration.ofSeconds(15))).hasSize(2);
         return order;
     }
@@ -136,27 +131,5 @@ class HoldLifecycleIntegrationTest extends IntegrationTestSupport {
     private String holdStatus(UUID order) {
         return jdbc.sql("SELECT status FROM holds WHERE order_id = :o").param("o", order).query(String.class)
                 .single();
-    }
-
-    /** Records on ledger.commands.DLT about the order. */
-    private int deadLetters(UUID order, Duration timeout) {
-        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(Map.of(
-                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
-                ConsumerConfig.GROUP_ID_CONFIG, "test-" + UUID.randomUUID(),
-                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
-                ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
-                ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class))) {
-            consumer.subscribe(List.of("ledger.commands.DLT"));
-            List<ConsumerRecord<String, String>> found = new ArrayList<>();
-            long deadline = System.nanoTime() + timeout.toNanos();
-            while (found.isEmpty() && System.nanoTime() < deadline) {
-                consumer.poll(Duration.ofMillis(200)).forEach(r -> {
-                    if (r.value().contains(order.toString())) {
-                        found.add(r);
-                    }
-                });
-            }
-            return found.size();
-        }
     }
 }

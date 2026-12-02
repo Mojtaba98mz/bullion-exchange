@@ -1,14 +1,18 @@
 package io.github.mojtaba98mz.bullion.ledger.posting;
 
 import static io.github.mojtaba98mz.bullion.ledger.account.AccountRepository.HOUSE;
+import static io.github.mojtaba98mz.bullion.ledger.account.AccountRepository.HOUSE_PNL;
+import static io.github.mojtaba98mz.bullion.ledger.account.AccountRepository.LP;
 import static io.github.mojtaba98mz.bullion.ledger.account.Asset.EUR;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.Optional;
 import java.util.UUID;
 
 import io.github.mojtaba98mz.bullion.ledger.account.AccountRepository;
+import io.github.mojtaba98mz.bullion.ledger.account.Asset;
 import io.github.mojtaba98mz.bullion.ledger.hold.Hold;
 import io.github.mojtaba98mz.bullion.ledger.hold.HoldRepository;
 import io.github.mojtaba98mz.bullion.ledger.hold.HoldStatus;
@@ -19,6 +23,7 @@ import io.github.mojtaba98mz.bullion.ledger.messages.ReleaseFunds;
 import io.github.mojtaba98mz.bullion.ledger.messages.ReservationRejected;
 import io.github.mojtaba98mz.bullion.ledger.messages.ReserveFunds;
 import io.github.mojtaba98mz.bullion.ledger.messages.ReserveFundsReply;
+import io.github.mojtaba98mz.bullion.ledger.messages.Side;
 import io.github.mojtaba98mz.bullion.ledger.messages.TradeBooked;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -113,8 +118,19 @@ public class LedgerService {
     }
 
     /**
-     * Captures the order's hold and books the buy: customer pays EUR to the house and receives metal from it.
-     * The customer's EUR leg moves only the balance — its available part was taken when the funds were reserved.
+     * Captures the order's hold and books the hedged trade against the LP. With quote total {@code T}, grams {@code g}
+     * and hedge cost {@code C = round(hedgePrice × g, 2)}:
+     *
+     * <pre>
+     *                    BUY            SELL
+     *   customer EUR     −T (balance)   +T
+     *   LP EUR           +C             −C
+     *   house P&L EUR    +(T − C)       +(C − T)     omitted when zero
+     *   customer metal   +g             −g (balance)
+     *   LP metal         −g             +g
+     * </pre>
+     *
+     * The customer leg the hold already took from {@code available} moves only the balance.
      */
     @Transactional
     public TradeBooked bookTrade(BookTrade command) {
@@ -122,19 +138,42 @@ public class LedgerService {
         if (booked.isPresent()) {
             return new TradeBooked(command.orderId(), booked.get());
         }
+        boolean buy = command.side() == Side.BUY;
+        Asset metal = command.metal();
+        UUID customerEur = accounts.id(command.customerId(), EUR);
+        UUID customerMetal = accounts.id(command.customerId(), metal);
         Hold hold = holds.capture(command.orderId())
                 .orElseThrow(() -> new IllegalStateException("No held funds for order " + command.orderId()));
-        if (hold.amount().compareTo(command.amountEur()) != 0) {
-            throw new IllegalStateException("Order " + command.orderId() + " books " + command.amountEur()
-                    + " EUR but holds " + hold.amount());
+        UUID expectedAccount = buy ? customerEur : customerMetal;
+        BigDecimal expectedAmount = buy ? command.amountEur() : command.grams();
+        if (!hold.accountId().equals(expectedAccount) || hold.amount().compareTo(expectedAmount) != 0) {
+            throw new IllegalStateException("Order " + command.orderId() + " books " + expectedAmount
+                    + " but holds " + hold.amount() + " on another or the same account");
         }
-        BigDecimal eur = command.amountEur();
+
+        BigDecimal total = command.amountEur();
         BigDecimal grams = command.grams();
-        LedgerTransaction tx = new LedgerTransaction(TransactionType.BUY, "order:" + command.orderId())
-                .post(hold.accountId(), EUR, eur.negate(), BigDecimal.ZERO)
-                .post(accounts.id(HOUSE, EUR), EUR, eur)
-                .post(accounts.id(HOUSE, command.metal()), command.metal(), grams.negate())
-                .post(accounts.id(command.customerId(), command.metal()), command.metal(), grams);
+        BigDecimal cost = command.hedgePricePerGram().multiply(grams).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal pnl = buy ? total.subtract(cost) : cost.subtract(total);
+        UUID lpEur = accounts.id(LP, EUR);
+        UUID lpMetal = accounts.id(LP, metal);
+
+        LedgerTransaction tx = new LedgerTransaction(buy ? TransactionType.BUY : TransactionType.SELL,
+                "order:" + command.orderId());
+        if (buy) {
+            tx.post(customerEur, EUR, total.negate(), BigDecimal.ZERO)
+                    .post(lpEur, EUR, cost)
+                    .post(customerMetal, metal, grams)
+                    .post(lpMetal, metal, grams.negate());
+        } else {
+            tx.post(customerMetal, metal, grams.negate(), BigDecimal.ZERO)
+                    .post(lpMetal, metal, grams)
+                    .post(lpEur, EUR, cost.negate())
+                    .post(customerEur, EUR, total);
+        }
+        if (pnl.signum() != 0) {
+            tx.post(accounts.id(HOUSE_PNL, EUR), EUR, pnl);
+        }
         if (!claimReference(tx)) {
             throw new IllegalStateException("Order " + command.orderId() + " was already booked");
         }
