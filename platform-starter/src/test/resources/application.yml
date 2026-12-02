@@ -1,0 +1,14 @@
+spring:
+  flyway:
+    locations: classpath:db/platform
+  kafka:
+    producer:
+      acks: all
+management:
+  tracing:
+    export:
+      enabled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false
