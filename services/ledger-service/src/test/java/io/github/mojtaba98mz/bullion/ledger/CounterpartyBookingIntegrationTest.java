@@ -72,7 +72,7 @@ class CounterpartyBookingIntegrationTest extends IntegrationTestSupport {
         reply(sell);
 
         sendCommand("rosa", "BookTrade", Map.of("orderId", sell, "customerId", "rosa", "side", "SELL",
-                "metal", "XAU", "grams", "5.0000", "amountEur", "479.85", "hedgePricePerGram", "96.40"));
+                "metal", "XAU", "grams", "3.0000", "amountEur", "287.91", "hedgePricePerGram", "96.40"));
 
         assertThat(deadLetters(sell, Duration.ofSeconds(15))).isEqualTo(1);
         assertThat(replies(sell, Integer.MAX_VALUE, Duration.ofSeconds(3))).extracting(Reply::type)
