@@ -63,7 +63,7 @@ final class PlatformClient {
     }
 
     static JsonNode awaitFinal(String customer, UUID orderId, Duration timeout) {
-        await().atMost(timeout).pollInterval(Duration.ofMillis(500)).until(() -> {
+        await().atMost(timeout).pollInterval(Duration.ofMillis(500)).ignoreExceptions().until(() -> {
             String status = status(customer, orderId);
             return "FILLED".equals(status) || "REJECTED".equals(status);
         });
@@ -71,7 +71,7 @@ final class PlatformClient {
     }
 
     static void awaitStatus(String customer, UUID orderId, String status, Duration timeout) {
-        await().atMost(timeout).pollInterval(Duration.ofMillis(200)).until(() -> status.equals(status(customer, orderId)));
+        await().atMost(timeout).pollInterval(Duration.ofMillis(200)).ignoreExceptions().until(() -> status.equals(status(customer, orderId)));
     }
 
     /** asset → balance */
