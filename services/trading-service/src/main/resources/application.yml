@@ -31,6 +31,7 @@ trading:
   spread: 0.005
   quote-validity: 10s
   max-price-age: 5s
+  max-clock-skew: 2s
   max-grams: 10000
   topics:
     prices: prices.ticks

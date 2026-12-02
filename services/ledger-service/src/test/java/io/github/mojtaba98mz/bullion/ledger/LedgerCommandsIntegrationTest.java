@@ -106,4 +106,42 @@ class LedgerCommandsIntegrationTest extends IntegrationTestSupport {
         assertThat(replies(order, 1, Duration.ofSeconds(20))).extracting(Reply::type)
                 .containsExactly("FundsReserved");
     }
+
+    @Test
+    void reserveFundsForTheSameOrderUnderANewMessageIdAnswersWithTheOriginalHold() {
+        ledger.deposit("gina", new BigDecimal("500.00"), "dep-6");
+        UUID order = UUID.randomUUID();
+        Map<String, Object> reserve = Map.of("orderId", order, "customerId", "gina", "amount", "100.00");
+
+        sendCommand("gina", "ReserveFunds", reserve);
+        reply(order);
+        sendCommand("gina", "ReserveFunds", reserve);
+
+        List<Reply> replies = replies(order, 2, Duration.ofSeconds(15));
+        assertThat(replies).extracting(Reply::type).containsExactly("FundsReserved", "FundsReserved");
+        assertThat(replies.get(1).payload().path("holdId").asString())
+                .isEqualTo(replies.get(0).payload().path("holdId").asString());
+        assertThat(jdbc.sql("SELECT count(*) FROM holds").query(Integer.class).single()).isEqualTo(1);
+        assertThat(balances("gina").get("EUR")[1]).isEqualByComparingTo("400.00");
+    }
+
+    @Test
+    void bookTradeForTheSameOrderUnderANewMessageIdAnswersWithTheOriginalTransaction() {
+        ledger.deposit("hank", new BigDecimal("1000.00"), "dep-7");
+        UUID order = UUID.randomUUID();
+        sendCommand("hank", "ReserveFunds", Map.of("orderId", order, "customerId", "hank", "amount", "964.50"));
+        reply(order);
+        Map<String, Object> book = Map.of("orderId", order, "customerId", "hank", "metal", "XAU",
+                "grams", "10.0000", "amountEur", "964.50");
+
+        sendCommand("hank", "BookTrade", book);
+        assertThat(replies(order, 2, Duration.ofSeconds(15))).hasSize(2);
+        sendCommand("hank", "BookTrade", book);
+
+        List<Reply> replies = replies(order, 3, Duration.ofSeconds(15));
+        assertThat(replies).extracting(Reply::type).containsExactly("FundsReserved", "TradeBooked", "TradeBooked");
+        assertThat(replies.get(2).payload().path("transactionId").asString())
+                .isEqualTo(replies.get(1).payload().path("transactionId").asString());
+        assertThat(balances("hank").get("XAU")[0]).isEqualByComparingTo("10.0000");
+    }
 }

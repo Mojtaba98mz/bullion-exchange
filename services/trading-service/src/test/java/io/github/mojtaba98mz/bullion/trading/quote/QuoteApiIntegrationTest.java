@@ -62,6 +62,23 @@ class QuoteApiIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    void quoteWhoseTotalRoundsToZeroIsRejected() {
+        tick(Metal.XAU, "0.4000");
+
+        assertThatThrownBy(() -> quote("alice", "XAU", "BUY", "0.0001"))
+                .isInstanceOf(HttpClientErrorException.BadRequest.class);
+    }
+
+    @Test
+    void aFutureDatedTickIsIgnored() {
+        publishTick(Metal.XAU, "96.4500", clock.instant().plus(Duration.ofHours(1)));
+        tick(Metal.XAU, "120.0000");
+
+        assertThat(quote("alice", "XAU", "BUY", "1").getBody().path("pricePerGram").decimalValue())
+                .isEqualByComparingTo("120.60");
+    }
+
+    @Test
     void sellIsNotSupportedYet() {
         tick(Metal.XAU, "96.4500");
 

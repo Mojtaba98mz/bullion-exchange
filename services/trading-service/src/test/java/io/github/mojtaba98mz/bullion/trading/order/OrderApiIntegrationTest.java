@@ -76,6 +76,15 @@ class OrderApiIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    void twoCustomersMayUseTheSameIdempotencyKey() {
+        UUID aliceQuote = quote("alice", Metal.XAU, "1");
+        UUID bobQuote = quote("bob", Metal.XAU, "1");
+
+        assertThat(placeOrder("alice", aliceQuote, "order-1").getStatusCode().value()).isEqualTo(202);
+        assertThat(placeOrder("bob", bobQuote, "order-1").getStatusCode().value()).isEqualTo(202);
+    }
+
+    @Test
     void orderWithoutIdempotencyKeyIsBadRequest() {
         UUID quote = quote("alice", Metal.XAU, "1");
 

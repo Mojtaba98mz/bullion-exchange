@@ -9,6 +9,7 @@ import io.github.mojtaba98mz.bullion.platform.tracing.TraceIdResponseFilter;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -19,13 +20,18 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.task.TaskDecorator;
 import org.springframework.core.task.support.ContextPropagatingTaskDecorator;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.CommonErrorHandler;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.util.backoff.FixedBackOff;
+import org.springframework.util.backoff.ExponentialBackOff;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Outbox, inbox and listener error handling for every service that includes the starter. */
@@ -72,16 +78,35 @@ public class PlatformAutoConfiguration {
     }
 
     /**
-     * A record that keeps failing (unreadable payload, a bug) is retried twice, then logged and skipped, so one
-     * poison message cannot block its partition forever.
+     * Two kinds of failure, handled in opposite ways.
+     *
+     * <ul>
+     *   <li><b>Transient</b> (the service's database is briefly unreachable, a connection or transaction cannot be
+     *       had): retried with exponential backoff, up to 30 s apart, <em>until it works</em>. The partition waits;
+     *       skipping would lose the message, and every other record would fail the same way anyway.</li>
+     *   <li><b>Everything else</b> (unreadable payload, a bug, a broken invariant): will fail the same way every time,
+     *       so it is not retried. It goes to {@code <topic>.DLT} for a person to look at, and the partition moves on.
+     *       Nothing disappears into a log line.</li>
+     * </ul>
      */
     @Bean
     @ConditionalOnMissingBean(CommonErrorHandler.class)
-    DefaultErrorHandler kafkaErrorHandler() {
-        return new DefaultErrorHandler((record, exception) -> log.error(
-                "Giving up on record {}-{}@{} (message-id {}): {}", record.topic(), record.partition(),
-                record.offset(), messageId(record), exception.toString()),
-                new FixedBackOff(500, 2));
+    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> kafka) {
+        // Partition -1: let Kafka choose, so the DLT does not need as many partitions as the source topic.
+        DeadLetterPublishingRecoverer deadLetters = new DeadLetterPublishingRecoverer(kafka,
+                (record, exception) -> new TopicPartition(record.topic() + ".DLT", -1));
+        ExponentialBackOff untilItWorks = new ExponentialBackOff(500, 2.0);
+        untilItWorks.setMaxInterval(30_000);
+
+        DefaultErrorHandler handler = new DefaultErrorHandler((record, exception) -> {
+            log.error("Sending record {}-{}@{} (message-id {}) to {}.DLT: {}", record.topic(), record.partition(),
+                    record.offset(), messageId(record), record.topic(), exception.toString());
+            deadLetters.accept(record, exception);
+        }, untilItWorks);
+        handler.defaultFalse();
+        handler.addRetryableExceptions(TransientDataAccessException.class, RecoverableDataAccessException.class,
+                DataAccessResourceFailureException.class, CannotCreateTransactionException.class);
+        return handler;
     }
 
     @SuppressWarnings("unchecked")

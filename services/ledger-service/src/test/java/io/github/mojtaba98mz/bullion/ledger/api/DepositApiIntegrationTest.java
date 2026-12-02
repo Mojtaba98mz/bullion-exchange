@@ -41,8 +41,32 @@ class DepositApiIntegrationTest extends IntegrationTestSupport {
                 .isInstanceOf(HttpClientErrorException.BadRequest.class);
     }
 
+    @Test
+    void sameKeyForADifferentAmountIsRejected() {
+        deposit("dep-key-2", "1000.00");
+
+        assertThatThrownBy(() -> deposit("dep-key-2", "300.00"))
+                .isInstanceOf(HttpClientErrorException.UnprocessableContent.class);
+        assertThat(balances("frank").get("EUR")[0]).isEqualByComparingTo("1000.00");
+    }
+
+    @Test
+    void anotherCustomerMayUseTheSameKey() {
+        ResponseEntity<JsonNode> frank = deposit("frank", "shared-key", "1000.00");
+        ResponseEntity<JsonNode> grace = deposit("grace", "shared-key", "500.00");
+
+        assertThat(grace.getStatusCode().value()).isEqualTo(201);
+        assertThat(grace.getBody().path("transactionId").asString())
+                .isNotEqualTo(frank.getBody().path("transactionId").asString());
+        assertThat(balances("grace").get("EUR")[0]).isEqualByComparingTo("500.00");
+    }
+
     private ResponseEntity<JsonNode> deposit(String key, String amount) {
-        return api().post().uri("/api/v1/customers/frank/deposits")
+        return deposit("frank", key, amount);
+    }
+
+    private ResponseEntity<JsonNode> deposit(String customer, String key, String amount) {
+        return api().post().uri("/api/v1/customers/{customer}/deposits", customer)
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("amountEur", new BigDecimal(amount)))

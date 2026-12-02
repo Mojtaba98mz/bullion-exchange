@@ -30,6 +30,14 @@ public class HoldRepository {
         return id;
     }
 
+    public Optional<Hold> findByOrder(UUID orderId) {
+        return jdbc.sql("SELECT id, order_id, account_id, amount FROM holds WHERE order_id = :orderId")
+                .param("orderId", orderId)
+                .query((rs, n) -> new Hold(rs.getObject("id", UUID.class), rs.getObject("order_id", UUID.class),
+                        rs.getObject("account_id", UUID.class), rs.getBigDecimal("amount")))
+                .optional();
+    }
+
     /** Marks the order's hold captured, only if it is still held. Empty if there is no such hold. */
     public Optional<Hold> capture(UUID orderId) {
         return jdbc.sql("""

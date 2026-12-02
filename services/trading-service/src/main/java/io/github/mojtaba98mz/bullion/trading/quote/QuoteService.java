@@ -32,7 +32,8 @@ public class QuoteService {
      * Prices a quote from the newest tick, valid for {@code trading.quote-validity}.
      *
      * @throws PriceUnavailableException    if there is no tick younger than {@code trading.max-price-age}
-     * @throws InvalidQuoteRequestException for a SELL (not supported until milestone 2) or too many grams
+     * @throws InvalidQuoteRequestException for a SELL (not supported until milestone 2), too many grams, or so few
+     *                                      that the total rounds to zero
      */
     public Quote create(String customerId, Metal metal, Side side, BigDecimal grams) {
         if (side == Side.SELL) {
@@ -48,6 +49,9 @@ public class QuoteService {
 
         BigDecimal quantity = grams.setScale(4, RoundingMode.UNNECESSARY);
         QuotePricing.Priced priced = QuotePricing.price(tick.pricePerGram(), side, quantity, properties.spread());
+        if (priced.total().signum() <= 0) {
+            throw new InvalidQuoteRequestException("The total for " + quantity + " g rounds to EUR 0.00");
+        }
         Quote quote = new Quote(UUID.randomUUID(), customerId, metal, side, quantity, priced.pricePerGram(),
                 priced.total(), now.plus(properties.quoteValidity()));
         quotes.insert(quote, now);

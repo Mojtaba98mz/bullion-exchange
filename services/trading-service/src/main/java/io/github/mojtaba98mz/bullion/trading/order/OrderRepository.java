@@ -25,7 +25,7 @@ public class OrderRepository {
     }
 
     /**
-     * Inserts the order unless its Idempotency-Key is taken. A concurrent insert with the same key waits on the
+     * Inserts the order unless the customer already used its Idempotency-Key. A concurrent insert with the same key waits on the
      * unique index and then sees the conflict. A second order for the same quote fails with a
      * {@link org.springframework.dao.DuplicateKeyException}.
      *
@@ -37,7 +37,7 @@ public class OrderRepository {
                         INSERT INTO orders (id, customer_id, quote_id, idempotency_key, metal, side, grams, total,
                                             status, created_at, updated_at)
                         VALUES (:id, :customerId, :quoteId, :key, :metal, :side, :grams, :total, :status, :now, :now)
-                        ON CONFLICT (idempotency_key) DO NOTHING
+                        ON CONFLICT (customer_id, idempotency_key) DO NOTHING
                         """)
                 .param("id", order.id())
                 .param("customerId", order.customerId())
@@ -52,8 +52,9 @@ public class OrderRepository {
                 .update() == 1;
     }
 
-    public Optional<Order> findByIdempotencyKey(String key) {
-        return jdbc.sql("SELECT * FROM orders WHERE idempotency_key = :key")
+    public Optional<Order> findByIdempotencyKey(String customerId, String key) {
+        return jdbc.sql("SELECT * FROM orders WHERE customer_id = :customerId AND idempotency_key = :key")
+                .param("customerId", customerId)
                 .param("key", key)
                 .query(OrderRepository::map)
                 .optional();

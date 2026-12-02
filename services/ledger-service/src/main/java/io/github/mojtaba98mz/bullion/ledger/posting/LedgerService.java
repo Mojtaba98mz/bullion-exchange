@@ -5,6 +5,7 @@ import static io.github.mojtaba98mz.bullion.ledger.account.Asset.EUR;
 
 import java.math.BigDecimal;
 import java.util.Comparator;
+import java.util.Optional;
 import java.util.UUID;
 
 import io.github.mojtaba98mz.bullion.ledger.account.AccountRepository;
@@ -23,6 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Every method runs in one database transaction: postings, balance updates, holds and (in the caller) the outbox
  * reply either all commit or none do.
+ *
+ * <p>Commands are idempotent by <em>order</em>, not only by message id: a command for an order that was already
+ * reserved or booked — re-sent by a recovery job under a new message id, say — gets the original answer again
+ * instead of an error.
  */
 @Service
 public class LedgerService {
@@ -37,15 +42,26 @@ public class LedgerService {
         this.jdbc = jdbc;
     }
 
-    /** Credits a deposit once per {@code reference}; a repeat returns the original transaction. */
+    /**
+     * Credits a deposit once per customer and {@code idempotencyKey}. A repeat with the same amount returns the
+     * original transaction.
+     *
+     * @throws DepositKeyReuseException if the key was already used by this customer for a different amount
+     */
     @Transactional
-    public DepositResult deposit(String customerId, BigDecimal amountEur, String reference) {
+    public DepositResult deposit(String customerId, BigDecimal amountEur, String idempotencyKey) {
         accounts.ensureCustomerAccounts(customerId);
-        LedgerTransaction tx = new LedgerTransaction(TransactionType.DEPOSIT, "deposit:" + reference)
-                .post(accounts.id(customerId, EUR), EUR, amountEur)
+        UUID customerEur = accounts.id(customerId, EUR);
+        LedgerTransaction tx = new LedgerTransaction(TransactionType.DEPOSIT,
+                "deposit:" + customerId + ":" + idempotencyKey)
+                .post(customerEur, EUR, amountEur)
                 .post(accounts.id(HOUSE, EUR), EUR, amountEur.negate());
         if (!claimReference(tx)) {
-            return new DepositResult(existingTransaction(tx.reference()), false);
+            UUID existing = existingTransaction(tx.reference()).orElseThrow();
+            if (postedAmount(existing, customerEur).compareTo(amountEur) != 0) {
+                throw new DepositKeyReuseException(idempotencyKey);
+            }
+            return new DepositResult(existing, false);
         }
         apply(tx);
         return new DepositResult(tx.id(), true);
@@ -53,6 +69,10 @@ public class LedgerService {
 
     @Transactional
     public ReserveFundsReply reserve(ReserveFunds command) {
+        Optional<Hold> existing = holds.findByOrder(command.orderId());
+        if (existing.isPresent()) {
+            return new FundsReserved(command.orderId(), existing.get().id());
+        }
         accounts.ensureCustomerAccounts(command.customerId());
         UUID account = accounts.id(command.customerId(), EUR);
         if (!accounts.reserve(account, command.amount())) {
@@ -67,6 +87,10 @@ public class LedgerService {
      */
     @Transactional
     public TradeBooked bookTrade(BookTrade command) {
+        Optional<UUID> booked = existingTransaction("order:" + command.orderId());
+        if (booked.isPresent()) {
+            return new TradeBooked(command.orderId(), booked.get());
+        }
         Hold hold = holds.capture(command.orderId())
                 .orElseThrow(() -> new IllegalStateException("No held funds for order " + command.orderId()));
         if (hold.amount().compareTo(command.amountEur()) != 0) {
@@ -101,10 +125,18 @@ public class LedgerService {
                 .update() == 1;
     }
 
-    private UUID existingTransaction(String reference) {
+    private Optional<UUID> existingTransaction(String reference) {
         return jdbc.sql("SELECT id FROM ledger_transactions WHERE reference = :reference")
                 .param("reference", reference)
                 .query(UUID.class)
+                .optional();
+    }
+
+    private BigDecimal postedAmount(UUID transactionId, UUID accountId) {
+        return jdbc.sql("SELECT amount FROM postings WHERE transaction_id = :tx AND account_id = :account")
+                .param("tx", transactionId)
+                .param("account", accountId)
+                .query(BigDecimal.class)
                 .single();
     }
 

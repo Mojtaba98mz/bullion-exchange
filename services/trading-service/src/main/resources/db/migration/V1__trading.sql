@@ -28,5 +28,6 @@ CREATE TABLE orders
     created_at           TIMESTAMPTZ    NOT NULL,
     updated_at           TIMESTAMPTZ    NOT NULL,
     CONSTRAINT uq_orders_quote UNIQUE (quote_id),
-    CONSTRAINT uq_orders_idempotency_key UNIQUE (idempotency_key)
+    -- Keys are the client's: two customers may well both send "order-1".
+    CONSTRAINT uq_orders_idempotency_key UNIQUE (customer_id, idempotency_key)
 );

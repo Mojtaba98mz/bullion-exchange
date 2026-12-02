@@ -39,9 +39,9 @@ public class OrderService {
      */
     @Transactional
     public PlacedOrder place(String customerId, UUID quoteId, String idempotencyKey) {
-        Optional<Order> existing = orders.findByIdempotencyKey(idempotencyKey);
+        Optional<Order> existing = orders.findByIdempotencyKey(customerId, idempotencyKey);
         if (existing.isPresent()) {
-            return replay(existing.get(), customerId, quoteId, idempotencyKey);
+            return replay(existing.get(), quoteId, idempotencyKey);
         }
         Quote quote = quotes.find(quoteId)
                 .filter(q -> q.customerId().equals(customerId))
@@ -60,7 +60,7 @@ public class OrderService {
         }
         if (!inserted) {
             // A concurrent request with the same key won the race.
-            return replay(orders.findByIdempotencyKey(idempotencyKey).orElseThrow(), customerId, quoteId,
+            return replay(orders.findByIdempotencyKey(customerId, idempotencyKey).orElseThrow(), quoteId,
                     idempotencyKey);
         }
         outbox.append(properties.topics().ledgerCommands(), customerId, "ReserveFunds",
@@ -72,8 +72,8 @@ public class OrderService {
         return orders.find(orderId).filter(o -> o.customerId().equals(customerId));
     }
 
-    private static PlacedOrder replay(Order order, String customerId, UUID quoteId, String key) {
-        if (!order.customerId().equals(customerId) || !order.quoteId().equals(quoteId)) {
+    private static PlacedOrder replay(Order order, UUID quoteId, String key) {
+        if (!order.quoteId().equals(quoteId)) {
             throw new IdempotencyKeyReuseException(key);
         }
         return new PlacedOrder(order, false);

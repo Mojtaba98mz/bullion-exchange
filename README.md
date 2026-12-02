@@ -77,7 +77,10 @@ Design points worth a look:
 - **Holds, not optimistic locks.** Reserving funds is one guarded `UPDATE … WHERE available >= :amount`; concurrent
   orders queue on the row lock instead of failing and retrying.
 - **No transaction is open during the hedge call.** A slow liquidity provider cannot hold a database connection.
-- **The hedge is idempotent by order id**, so a retried hedge cannot buy twice.
+- **The hedge is idempotent by order id**, so a retried hedge cannot buy twice. The ledger is idempotent by order
+  too: a command re-sent under a new message id gets the original answer.
+- **Failures are sorted, not just retried.** A listener whose database is briefly down retries with backoff until
+  it works; a message that can never work goes to `<topic>.DLT` and the partition moves on.
 - **One trace per order.** The outbox stores the trace context of the request that wrote each message, and the
   relay publishes inside it — so the Kafka hops show up under the original HTTP request instead of under a
   scheduler thread.
