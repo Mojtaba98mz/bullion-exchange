@@ -106,7 +106,7 @@ class RecoveryIntegrationTest extends IntegrationTestSupport {
         fundsReserved(order, UUID.randomUUID());
         awaitStatus(order, "HEDGE_UNKNOWN");
 
-        clock.advance(Duration.ofSeconds(31));
+        clock.advance(Duration.ofSeconds(33)); // past the 30 s validity plus the 2 s clock-skew margin
 
         awaitStatus(order, "RELEASING");
         assertThat(commands(order, 2)).extracting(Message::type).containsExactly("ReserveFunds", "ReleaseFunds");

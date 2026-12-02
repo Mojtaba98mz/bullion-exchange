@@ -35,8 +35,11 @@ public class LedgerTransaction {
         return post(accountId, asset, amount, amount);
     }
 
+    /** A zero amount is skipped: a posting always moves something (e.g. a hedge cost that rounds to 0.00). */
     public LedgerTransaction post(UUID accountId, Asset asset, BigDecimal amount, BigDecimal availableDelta) {
-        postings.add(new Posting(accountId, asset, amount, availableDelta));
+        if (amount.signum() != 0) {
+            postings.add(new Posting(accountId, asset, amount, availableDelta));
+        }
         return this;
     }
 

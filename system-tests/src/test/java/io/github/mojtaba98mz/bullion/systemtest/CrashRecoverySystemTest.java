@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -49,8 +50,8 @@ class CrashRecoverySystemTest extends SystemTestSupport {
             pool.shutdown();
         }
         assertThat(orders).hasSize(30);
-        assertThat(InvariantChecker.nonFinalOrders()).as("orders in flight when trading-service is killed")
-                .isGreaterThanOrEqualTo(10);
+        Set<String> inFlightAtKill = InvariantChecker.nonFinalOrderIds();
+        assertThat(inFlightAtKill).as("orders in flight when trading-service is killed").hasSizeGreaterThanOrEqualTo(10);
 
         Stack.kill("trading-service");
         Faults.clear();
@@ -60,10 +61,14 @@ class CrashRecoverySystemTest extends SystemTestSupport {
         Map<String, BigDecimal> filledEur = new ConcurrentHashMap<>();
         int filled = 0;
         int lpFills = 0;
+        int resumedAndFilled = 0;
         for (Map.Entry<UUID, String> entry : orders.entrySet()) {
             JsonNode order = PlatformClient.awaitFinal(entry.getValue(), entry.getKey(), Duration.ofSeconds(120));
             if ("FILLED".equals(order.path("status").asString())) {
                 filled++;
+                if (inFlightAtKill.contains(entry.getKey().toString())) {
+                    resumedAndFilled++;
+                }
                 filledGrams.merge(entry.getValue(), new BigDecimal(order.path("grams").asString()), BigDecimal::add);
                 filledEur.merge(entry.getValue(), new BigDecimal(order.path("total").asString()), BigDecimal::add);
             } else {
@@ -75,6 +80,10 @@ class CrashRecoverySystemTest extends SystemTestSupport {
         }
 
         assertThat(lpFills).as("LP fills for these orders").isEqualTo(filled);
+        System.out.printf("crash test: %d orders, %d in flight at the kill, %d filled, %d of those resumed and filled%n",
+                orders.size(), inFlightAtKill.size(), filled, resumedAndFilled);
+        assertThat(resumedAndFilled).as("orders in flight at the kill that the restarted service carried to FILLED")
+                .isGreaterThanOrEqualTo(inFlightAtKill.size() / 3);
         for (String customer : customers) {
             Map<String, BigDecimal> balances = PlatformClient.balances(customer);
             assertThat(balances.get("XAU")).as(customer + " XAU")

@@ -33,7 +33,11 @@ the LP says the house holds and owes, no order is left in flight, and no funds s
 | LP rejects the hedge | Hold released, order `REJECTED` (`HEDGE_REJECTED`), customer's funds fully available |
 | Request never reaches the LP; network back within the hedge's validity | Lookup says "never seen" → the same request is sent again → `FILLED`, one fill at the LP |
 | LP unreachable past the hedge's validity | Nothing can fill any more → hold released, `REJECTED` (`HEDGE_EXPIRED`) |
-| trading-service killed (SIGKILL) with ≥ 10 of 30 orders in flight | Every order ends exactly once; LP fills = filled orders; every customer charged exactly for their fills |
+| trading-service killed (SIGKILL) with ≥ 10 of 30 orders in flight | Every order ends exactly once; LP fills = filled orders; every customer charged exactly for their fills; most in-flight orders are carried to `FILLED` after the restart |
+
+The crash recovery relies on static Kafka group membership (`group.instance.id`, set in the system-test overlay):
+without it a restarted instance waits out the dead member's 45 s session before it gets its partitions back, and
+every order queued behind the crash expires (safely, as `HEDGE_EXPIRED`) instead of filling.
 
 ## Architecture
 

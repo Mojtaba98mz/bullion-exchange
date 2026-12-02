@@ -64,6 +64,25 @@ class CounterpartyBookingIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    void tradeWhoseHedgeCostRoundsToZeroStillBooks() {
+        ledger.deposit("sam", new BigDecimal("1.00"), "dep-sam");
+        UUID order = UUID.randomUUID();
+        sendCommand("sam", "ReserveFunds", Map.of("orderId", order, "customerId", "sam", "asset", "EUR",
+                "amount", "0.01"));
+        assertThat(reply(order).type()).isEqualTo("FundsReserved");
+
+        sendCommand("sam", "BookTrade", Map.of("orderId", order, "customerId", "sam", "side", "BUY",
+                "metal", "XAG", "grams", "0.0044", "amountEur", "0.01", "hedgePricePerGram", "1.13"));
+
+        assertThat(replies(order, 2, Duration.ofSeconds(15))).extracting(Reply::type)
+                .containsExactly("FundsReserved", "TradeBooked");
+        assertThat(balance("sam", "XAG")).isEqualByComparingTo("0.0044");
+        assertThat(balance("LP", "XAG")).isEqualByComparingTo("-0.0044");
+        assertThat(balance("LP", "EUR")).isEqualByComparingTo("0");
+        assertThat(balance("HOUSE-PNL", "EUR")).isEqualByComparingTo("0.01");
+    }
+
+    @Test
     void sellBookingMustMatchTheHeldGrams() {
         buy("rosa", "1000.00", "10.0000", "969.30", "96.47");
         UUID sell = UUID.randomUUID();

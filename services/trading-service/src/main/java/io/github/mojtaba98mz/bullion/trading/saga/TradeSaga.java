@@ -1,6 +1,7 @@
 package io.github.mojtaba98mz.bullion.trading.saga;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -138,6 +139,10 @@ public class TradeSaga {
      * gave: found → book or release; not found while still valid → send the same request again (the LP deduplicates
      * on clientRef); not found after the validity → nothing can fill any more, so release as expired; no answer →
      * try again later.
+     *
+     * <p>"After the validity" is judged by when the LP was <em>asked</em>, read before the lookup, plus a clock-skew
+     * margin. Reading the clock after the answer would let a lookup that ran inside the validity count as final while
+     * a hedge still in flight fills at the LP.
      */
     public void resolveHedge(UUID orderId) {
         Order order = orders.find(orderId).orElse(null);
@@ -145,17 +150,21 @@ public class TradeSaga {
                 || (order.status() != OrderStatus.HEDGING && order.status() != OrderStatus.HEDGE_UNKNOWN)) {
             return;
         }
+        Instant askedAt = clock.instant();
         HedgeOutcome outcome = liquidityProvider.lookup(hedgeRequest(order));
         if (!(outcome instanceof HedgeOutcome.NotFound)) {
             applyHedgeOutcome(order, order.status(), outcome);
             return;
         }
-        if (!clock.instant().isBefore(order.hedgeValidUntil())) {
+        if (askedAt.isAfter(order.hedgeValidUntil().plus(properties.hedge().clockSkew()))) {
             release(order, order.status(), RejectReason.HEDGE_EXPIRED);
             return;
         }
-        if (order.status() == OrderStatus.HEDGE_UNKNOWN && !Boolean.TRUE.equals(transactions.execute(status ->
-                orders.transition(orderId, OrderStatus.HEDGE_UNKNOWN, OrderStatus.HEDGING)))) {
+        // Re-send. Moving the order (or its next attempt) first keeps another instance from picking it up mid-send.
+        boolean claimed = Boolean.TRUE.equals(transactions.execute(status -> order.status() == OrderStatus.HEDGE_UNKNOWN
+                ? orders.transition(orderId, OrderStatus.HEDGE_UNKNOWN, OrderStatus.HEDGING)
+                : orders.touch(orderId, OrderStatus.HEDGING)));
+        if (!claimed) {
             return;
         }
         applyHedgeOutcome(order, OrderStatus.HEDGING, liquidityProvider.hedge(hedgeRequest(order)));

@@ -121,6 +121,16 @@ public class OrderRepository {
                 .single();
     }
 
+    /** Pushes {@code next_attempt_at} out by {@code stuck-after} while the order is still in {@code status}. */
+    public boolean touch(UUID id, OrderStatus status) {
+        Instant now = clock.instant();
+        return jdbc.sql("UPDATE orders SET next_attempt_at = :nextAttempt WHERE id = :id AND status = :status")
+                .param("nextAttempt", Timestamp.from(now.plus(properties.recovery().stuckAfter())))
+                .param("id", id)
+                .param("status", status.name())
+                .update() == 1;
+    }
+
     public boolean transition(UUID id, OrderStatus from, OrderStatus to) {
         return move(id, from, to, "", null, null);
     }

@@ -19,6 +19,11 @@ spring:
       acks: all
     consumer:
       auto-offset-reset: earliest
+      properties:
+        # A consumer must not create the topics it subscribes to: the broker would make them with one partition
+        # before the owning service declares them with the right count, and the consumer would keep reading only
+        # partition 0 after the topic grew. Owners create their topics; consumers wait for them.
+        allow.auto.create.topics: false
     template:
       observation-enabled: true
     listener:

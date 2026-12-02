@@ -17,6 +17,9 @@ services:
       TRADING_HEDGE_VALIDITY: 10s
       # Still longer than the LP connect + read timeouts (2.5 s), so recovery does not overlap a live hedge call.
       TRADING_RECOVERY_STUCKAFTER: 3s
+      # Static group membership: a restarted instance takes its partitions back at once instead of waiting out the
+      # dead member's session timeout (45 s) — longer than the hedge validity, so every queued order would expire.
+      SPRING_KAFKA_CONSUMER_PROPERTIES_GROUP_INSTANCE_ID: trading-service-1
     depends_on:
       toxiproxy:
         condition: service_started

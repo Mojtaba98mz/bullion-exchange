@@ -67,6 +67,11 @@ final class InvariantChecker {
         return count("trading", "SELECT count(*) FROM orders WHERE status NOT IN ('FILLED', 'REJECTED')");
     }
 
+    /** Ids of the orders currently in flight in trading-service. */
+    static Set<String> nonFinalOrderIds() {
+        return ids("trading", "SELECT id FROM orders WHERE status NOT IN ('FILLED', 'REJECTED')");
+    }
+
     static BigDecimal balance(String owner, String asset) {
         return decimal("ledger", "SELECT balance FROM accounts WHERE owner_id = '" + owner + "' AND asset = '"
                 + asset + "'");

@@ -30,8 +30,12 @@ public record TradingProperties(
     public record LiquidityProvider(String baseUrl, Duration connectTimeout, Duration readTimeout) {
     }
 
-    /** @param validity how long after acceptance the LP may still fill an order's hedge */
-    public record Hedge(Duration validity) {
+    /**
+     * @param validity  how long after acceptance the LP may still fill an order's hedge
+     * @param clockSkew how far the LP's clock may be behind ours: "not found" counts as final only once the LP was
+     *                  asked more than this long after the validity ended
+     */
+    public record Hedge(Duration validity, Duration clockSkew) {
     }
 
     /**

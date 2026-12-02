@@ -53,7 +53,7 @@ class LiquidityProviderClientTest {
                 Duration.ofSeconds(5), Duration.ofSeconds(2), new BigDecimal("10000"),
                 new TradingProperties.Topics("prices.ticks", "ledger.commands", "ledger.replies", "trading.events"),
                 new TradingProperties.LiquidityProvider(LP.baseUrl(), Duration.ofMillis(500), Duration.ofSeconds(2)),
-                new TradingProperties.Hedge(Duration.ofSeconds(30)),
+                new TradingProperties.Hedge(Duration.ofSeconds(30), Duration.ofSeconds(2)),
                 new TradingProperties.Recovery(true, Duration.ofSeconds(5), Duration.ofSeconds(60),
                         Duration.ofMinutes(2), 20));
         client = new LiquidityProviderClient(RestClient.builder(), properties, JsonMapper.builder().build());
@@ -119,6 +119,14 @@ class LiquidityProviderClientTest {
 
         LP.stubFor(get(urlEqualTo("/v1/orders/" + ref)).willReturn(lpOrder("FILLED", null, "10.0000")));
         assertThat(client.lookup(request)).isEqualTo(new HedgeOutcome.Filled("f-1", new BigDecimal("96.47")));
+    }
+
+    @Test
+    void lookupThatTheLpRefusesIsUnknownNotARejection() {
+        for (int status : new int[]{400, 422}) {
+            LP.stubFor(get(urlEqualTo("/v1/orders/" + ref)).willReturn(aResponse().withStatus(status)));
+            assertThat(client.lookup(request)).as("lookup HTTP " + status).isInstanceOf(HedgeOutcome.Unknown.class);
+        }
     }
 
     private void answer(ResponseDefinitionBuilder response) {

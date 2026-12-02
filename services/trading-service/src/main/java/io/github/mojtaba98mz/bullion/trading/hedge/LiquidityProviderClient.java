@@ -51,13 +51,24 @@ public class LiquidityProviderClient {
         }
     }
 
-    /** Asks the LP what became of a hedge sent earlier. */
+    /**
+     * Asks the LP what became of a hedge sent earlier. Only two answers count: the order (2xx) or "never seen" (404).
+     * Anything else — a 400 included — says the lookup failed, not the hedge: unknown, ask again later.
+     */
     public HedgeOutcome lookup(HedgeRequest expected) {
         try {
             return client.get().uri("/v1/orders/{clientRef}", expected.clientRef())
-                    .exchange((req, response) -> response.getStatusCode().value() == 404
-                            ? new HedgeOutcome.NotFound()
-                            : classifyPlacement(response, expected));
+                    .exchange((req, response) -> {
+                        int status = response.getStatusCode().value();
+                        if (status == 404) {
+                            return new HedgeOutcome.NotFound();
+                        }
+                        if (response.getStatusCode().is2xxSuccessful()) {
+                            return fromBody(new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8),
+                                    expected);
+                        }
+                        return unknown(expected, "lookup answered HTTP " + status);
+                    });
         } catch (RuntimeException e) {
             return unknown(expected, e.toString());
         }
