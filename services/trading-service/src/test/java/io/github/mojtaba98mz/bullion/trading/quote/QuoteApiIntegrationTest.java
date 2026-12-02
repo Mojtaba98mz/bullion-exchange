@@ -79,12 +79,15 @@ class QuoteApiIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    void sellIsNotSupportedYet() {
+    void sellQuoteIsPricedBelowTheMid() {
         tick(Metal.XAU, "96.4500");
 
-        assertThatThrownBy(() -> quote("alice", "XAU", "SELL", "1"))
-                .isInstanceOf(HttpClientErrorException.BadRequest.class)
-                .hasMessageContaining("SELL is not supported yet");
+        ResponseEntity<JsonNode> response = quote("alice", "XAU", "SELL", "2.5");
+
+        assertThat(response.getStatusCode().value()).isEqualTo(201);
+        assertThat(response.getBody().path("side").asString()).isEqualTo("SELL");
+        assertThat(response.getBody().path("pricePerGram").decimalValue()).isEqualByComparingTo("95.97");
+        assertThat(response.getBody().path("total").decimalValue()).isEqualByComparingTo("239.93");
     }
 
     private ResponseEntity<JsonNode> quote(String customer, String metal, String side, String grams) {

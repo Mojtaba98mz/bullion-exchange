@@ -180,9 +180,13 @@ public abstract class IntegrationTestSupport {
     }
 
     protected UUID quote(String customerId, Metal metal, String grams) {
+        return quote(customerId, metal, "BUY", grams);
+    }
+
+    protected UUID quote(String customerId, Metal metal, String side, String grams) {
         JsonNode body = api().post().uri("/api/v1/customers/{c}/quotes", customerId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("metal", metal.name(), "side", "BUY", "grams", new BigDecimal(grams)))
+                .body(Map.of("metal", metal.name(), "side", side, "grams", new BigDecimal(grams)))
                 .retrieve()
                 .body(JsonNode.class);
         return UUID.fromString(body.path("quoteId").asString());
