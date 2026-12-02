@@ -1,6 +1,7 @@
 package io.github.mojtaba98mz.bullion.trading.saga;
 
 import io.github.mojtaba98mz.bullion.platform.messaging.IncomingMessage;
+import io.github.mojtaba98mz.bullion.trading.messages.FundsReleased;
 import io.github.mojtaba98mz.bullion.trading.messages.FundsReserved;
 import io.github.mojtaba98mz.bullion.trading.messages.ReservationRejected;
 import io.github.mojtaba98mz.bullion.trading.messages.TradeBooked;
@@ -34,6 +35,8 @@ class LedgerReplyListener {
                     json.readValue(message.payload(), ReservationRejected.class));
             case "TradeBooked" -> saga.onTradeBooked(message.id(),
                     json.readValue(message.payload(), TradeBooked.class));
+            case "FundsReleased" -> saga.onFundsReleased(message.id(),
+                    json.readValue(message.payload(), FundsReleased.class));
             default -> log.warn("Ignoring reply {} of unknown type {}", message.id(), message.type());
         }
     }

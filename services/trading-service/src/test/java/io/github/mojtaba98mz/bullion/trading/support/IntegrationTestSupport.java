@@ -53,7 +53,7 @@ public abstract class IntegrationTestSupport {
 
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
     protected static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.4.0");
-    protected static final WireMockServer LIQUIDITY_PROVIDER = new WireMockServer(wireMockConfig().dynamicPort());
+    protected static final WireMockServer LIQUIDITY_PROVIDER = new WireMockServer(wireMockConfig().dynamicPort().globalTemplating(true));
 
     static {
         Startables.deepStart(POSTGRES, KAFKA).join();

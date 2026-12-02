@@ -20,11 +20,28 @@ public record TradingProperties(
         Duration maxClockSkew,
         BigDecimal maxGrams,
         Topics topics,
-        LiquidityProvider liquidityProvider) {
+        LiquidityProvider liquidityProvider,
+        Hedge hedge,
+        Recovery recovery) {
 
     public record Topics(String prices, String ledgerCommands, String ledgerReplies, String events) {
     }
 
     public record LiquidityProvider(String baseUrl, Duration connectTimeout, Duration readTimeout) {
+    }
+
+    /** @param validity how long after acceptance the LP may still fill an order's hedge */
+    public record Hedge(Duration validity) {
+    }
+
+    /**
+     * @param enabled    run the recovery job on this instance
+     * @param stuckAfter how long an order may sit in one state before the job picks it up
+     * @param maxBackoff longest pause between attempts on one order
+     * @param alertAfter non-final for longer than this counts as stuck in the metrics
+     * @param batchSize  orders claimed per run
+     */
+    public record Recovery(boolean enabled, Duration stuckAfter, Duration maxBackoff, Duration alertAfter,
+                           int batchSize) {
     }
 }

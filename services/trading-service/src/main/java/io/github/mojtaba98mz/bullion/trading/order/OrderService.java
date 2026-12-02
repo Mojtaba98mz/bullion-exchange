@@ -51,7 +51,8 @@ public class OrderService {
         }
 
         Order order = new Order(UUID.randomUUID(), customerId, quoteId, idempotencyKey, quote.metal(), quote.side(),
-                quote.grams(), quote.total(), OrderStatus.ACCEPTED);
+                quote.grams(), quote.total(), OrderStatus.ACCEPTED,
+                clock.instant().plus(properties.hedge().validity()), null, null);
         boolean inserted;
         try {
             inserted = orders.insertIfKeyIsNew(order);
@@ -64,7 +65,7 @@ public class OrderService {
                     idempotencyKey);
         }
         outbox.append(properties.topics().ledgerCommands(), customerId, "ReserveFunds",
-                new ReserveFunds(order.id(), customerId, order.total()));
+                new ReserveFunds(order.id(), customerId, "EUR", order.total()));
         return new PlacedOrder(order, true);
     }
 

@@ -42,6 +42,15 @@ trading:
     base-url: http://localhost:9003
     connect-timeout: 500ms
     read-timeout: 2s
+  hedge:
+    validity: 30s
+  recovery:
+    enabled: true
+    # Longer than the LP connect + read timeouts, so recovery does not overlap a live hedge call.
+    stuck-after: 5s
+    max-backoff: 60s
+    alert-after: 2m
+    batch-size: 20
 
 management:
   endpoints:
